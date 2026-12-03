@@ -683,6 +683,15 @@ ambiente e, na revisão final (via Claude Code), auditar o projeto contra a
 rubrica, o que levou ao reconciliador, ao disjuntor, ao retry com status
 `falhou`, à idempotência e aos testes de resiliência e controle negativo.
 
+No Projeto Integrador de AED e Infraestrutura de Software, também usamos o **Claude** (via
+Claude Code) para conferir o repositório contra a planilha de critérios do PI e completar o que
+faltava: o deploy em nuvem pelo pipeline (publicação da imagem no GitHub Container Registry,
+`deploy/implantar.sh` com volta automática para a versão anterior, `docker-compose.prod.yml`
+e o roteiro da VM EC2 no AWS Academy Learner Lab), a ingestão concorrente de eventos de
+estoque (`concorrencia/eventos_estoque.py` e testes), o `.env` opcional e as evidências do
+deploy ([`evidencias/deploy/`](evidencias/deploy/README.md)). A criação da VM, o cadastro da chave
+SSH no GitHub e os merges na `main` foram feitos pela equipe.
+
 <details>
 <summary><b>Ver as correções que fizemos nas sugestões da IA</b></summary>
 
@@ -705,5 +714,22 @@ rubrica, o que levou ao reconciliador, ao disjuntor, ao retry com status
   disjuntor e a publicação depois da resposta. A IA também verificou no código
   do RQ 1.16 que o worker precisava de uma conexão própria (o timeout curto
   quebraria a espera bloqueante por jobs).
+- **Divergência que se anulava (eventos de estoque):** a primeira versão da demo
+  somava a divergência de todos os produtos; sobra num produto e falta noutro
+  se cancelavam (uma rodada deu só −7). Passamos a medir por produto, em módulo,
+  separando unidades "a mais" (venda do que não existe) e "sumidas".
+- **`!reset` dentro de âncora YAML:** no `docker-compose.prod.yml`, a primeira versão
+  usava uma âncora com `build: !reset` e `volumes: !reset`; o `docker compose config`
+  mostrou que as tags se perdem na mesclagem (`<<:`) e o código continuava montado por
+  volume. Reescrevemos serviço a serviço.
+- **Docker no Amazon Linux 2023:** o `preparar_vm.sh` usava o `get.docker.com`, que não
+  reconhece essa distribuição (a do Learner Lab). Trocamos por `dnf install docker` e
+  instalação do plugin compose, com o usuário `ec2-user`.
+- **Credenciais erradas no terminal do lab:** o primeiro script de criação da VM falhou
+  porque a AWS CLI do terminal usava o papel da própria máquina do terminal, não a conta
+  do lab; configuramos as credenciais da sessão num arquivo próprio.
+- **Deploy pulado no "Run workflow":** os jobs de publicação e deploy só rodavam em
+  `push` e pulavam quando disparados à mão; a condição passou a aceitar qualquer evento
+  na `main`, exceto `pull_request`.
 
 </details>

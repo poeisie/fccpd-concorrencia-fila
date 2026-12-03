@@ -1,0 +1,58 @@
+=== EVIDÊNCIA DE DEPLOY EM NUVEM (CI/CD) ===
+Gerado em: 03/12/2026 12:47:49 -03
+Alvo: EC2 t3.medium, Amazon Linux 2023, us-east-1 (AWS Academy Learner Lab), Elastic IP 54.196.188.40
+
+--- 1. Execução do pipeline na main (GitHub Actions) ---
+URL:       https://github.com/poeisie/fccpd-concorrencia-fila/actions/runs/47141430092
+Commit:    0940c6c9cedc65acb57ee7508a4c04166bb53756
+Evento:    push
+Início:    2026-12-03T15:40:45Z
+Fim:       2026-12-03T15:43:41Z
+Resultado: success
+
+  SUCCESS  Testes unitários  (2026-12-03T15:40:47Z -> 2026-12-03T15:41:05Z)
+  SUCCESS  Build e integração (Docker Compose)  (2026-12-03T15:41:09Z -> 2026-12-03T15:42:28Z)
+  SUCCESS  Publicar imagem (GitHub Container Registry)  (2026-12-03T15:42:30Z -> 2026-12-03T15:43:00Z)
+  SUCCESS  Deploy na nuvem (VM via SSH)  (2026-12-03T15:43:03Z -> 2026-12-03T15:43:40Z)
+
+--- 2. Imagem publicada no GitHub Container Registry ---
+#16 naming to ghcr.io/poeisie/fccpd-concorrencia-fila:0940c6c9cedc65acb57ee7508a4c04166bb53756 done
+#16 naming to ghcr.io/poeisie/fccpd-concorrencia-fila:latest done
+0940c6c9cedc65acb57ee7508a4c04166bb53756: digest: sha256:ba770761237d7f40d2fa99433700ec22f074a812cb451f95d86ed32850860ffc size: 856
+latest: digest: sha256:ba770761237d7f40d2fa99433700ec22f074a812cb451f95d86ed32850860ffc size: 856
+
+--- 3. Log do deploy na VM (deploy/implantar.sh), linhas principais ---
+2026-12-03T15:43:09.3734595Z Login Succeeded
+2026-12-03T15:43:09.8768962Z implantando 0940c6c9cedc65acb57ee7508a4c04166bb53756 (anterior: nenhuma)
+2026-12-03T15:43:28.6359073Z  Container origem-postgres-1 Healthy 
+2026-12-03T15:43:34.4438469Z  Container origem-api-1 Healthy 
+2026-12-03T15:43:35.2450151Z  Container origem-postgres-1 Healthy 
+2026-12-03T15:43:35.2451120Z  Container origem-redis-1 Healthy 
+2026-12-03T15:43:35.2451592Z  Container origem-api-1 Healthy 
+2026-12-03T15:43:35.2452164Z  Container origem-reconciliador-1 Healthy 
+2026-12-03T15:43:35.2452765Z  Container origem-recomendacoes-1 Healthy 
+2026-12-03T15:43:35.2471254Z  Container origem-monitor-1 Healthy 
+2026-12-03T15:43:35.2581086Z  Container origem-worker-1 Healthy 
+2026-12-03T15:43:35.2581741Z  Container origem-worker-2 Healthy 
+2026-12-03T15:43:35.2582274Z  Container origem-worker-3 Healthy 
+2026-12-03T15:43:37.3074981Z ok: 0940c6c9cedc65acb57ee7508a4c04166bb53756 no ar
+
+Sonda externa do CI (curl http://$DEPLOY_HOST/):
+2026-12-03T15:43:37.4017555Z {"status":"ok"}
+
+--- 4. Sondas externas feitas agora contra a VM ---
+GET /          HTTP 200 em 0.199539s
+GET /estoque   HTTP 200 em 0.204193s
+GET /docs      HTTP 200 em 0.198594s
+GET /openapi.json HTTP 200 em 0.324535s
+Corpo de GET /: {"status":"ok"}
+Título da API (OpenAPI): FastAPI - 20 rotas
+
+--- 5. Portas internas fechadas para a internet (docker-compose.prod.yml) ---
+  porta 22    ABERTA
+  porta 80    ABERTA
+  porta 5432  fechada
+  porta 6379  fechada
+  porta 8001  fechada
+  porta 8002  fechada
+  (esperado: 22 SSH e 80 API abertas; Postgres 5432, Redis 6379, recomendacoes 8001 e monitor 8002 fechadas)

@@ -284,7 +284,12 @@ commit → o job `deploy` entra na VM por SSH (chave em *secret* do ambiente `pr
 [`docker-compose.prod.yml`](../docker-compose.prod.yml) (sem portas de Postgres/Redis, monitor só por
 túnel SSH) → sondas em `/` da api e do recomendacoes. Se falhar, o script sobe de novo a última
 versão que funcionou e o CI fica vermelho. A VM do cenário baixo é preparada por
-[`deploy/preparar_vm.sh`](../deploy/preparar_vm.sh) (launch script do Lightsail).
+[`deploy/preparar_vm.sh`](../deploy/preparar_vm.sh) (Amazon Linux 2023 ou Ubuntu).
+
+**Implantação da disciplina:** no AWS Academy Learner Lab, a VM do cenário baixo é um EC2
+**t3.medium** (2 vCPU, 4 GB, 20 GB de disco) em **us-east-1**, com Elastic IP, ao custo de
+~US$ 0,19 por sessão de 4 h no crédito de US$ 50. A região é imposta pelo lab; o plano de
+produção segue em São Paulo pelo RTT (R5). Passo a passo em [`deploy/README.md`](../deploy/README.md).
 
 Fontes dos preços: [Lightsail bundles (AWS)](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html),
 [FAQ de cobrança do Lightsail (banco a partir de US$ 15)](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html),

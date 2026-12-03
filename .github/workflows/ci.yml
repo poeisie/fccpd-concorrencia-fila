@@ -121,12 +121,16 @@ jobs:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
     steps:
-      # Sem os secrets (ex.: num fork), o job passa sem implantar e avisa.
-      - name: Servidor configurado?
+      # Sem os secrets (ex.: num fork) ou com a VM desligada (a sessão do
+      # Learner Lab acabou e a instância parou), o job passa sem implantar e avisa.
+      - name: Servidor configurado e ligado?
         id: alvo
         run: |
           if [ -z "$DEPLOY_HOST" ]; then
             echo "::notice::Deploy pulado: faltam os secrets DEPLOY_HOST, DEPLOY_USER e DEPLOY_SSH_KEY (ver deploy/README.md)"
+            echo "configurado=false" >> "$GITHUB_OUTPUT"
+          elif ! timeout 10 bash -c "exec 3<>/dev/tcp/$DEPLOY_HOST/22" 2> /dev/null; then
+            echo "::warning::Deploy pulado: $DEPLOY_HOST não responde na porta 22 (VM parada? Start Lab e rode o workflow de novo)"
             echo "configurado=false" >> "$GITHUB_OUTPUT"
           else
             echo "configurado=true" >> "$GITHUB_OUTPUT"

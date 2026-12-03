@@ -84,7 +84,9 @@ Como cada parte do domínio aparece na rede:
 
 Hoje, no Docker Compose, todos os serviços estão na mesma rede bridge e algumas portas
 (5432, 6379) são publicadas no host para os testes. Em produção só o proxy tem IP público
-(ver [seção 6](#6-plano-de-implantação-em-3-cenários-com-orçamento)).
+(ver [seção 6](#6-plano-de-implantação-em-3-cenários-com-orçamento)); o
+[`docker-compose.prod.yml`](../docker-compose.prod.yml) usado no deploy já tira essas portas e deixa
+`recomendacoes` e `monitor` só em `127.0.0.1`.
 
 ---
 
@@ -260,7 +262,7 @@ de 2×. Câmbio: R$ 5,87 (fechamento de 18/11/2026).
 1. Criar o Postgres gerenciado e liberar acesso só a partir da VM (regra de firewall).
 2. Colocar a loja em manutenção (proxy devolve 503 para `POST /pedidos`) e esperar a fila do RQ esvaziar.
 3. `pg_dump` do container → `pg_restore` no gerenciado; conferir contagem de produtos e pedidos.
-4. Trocar `DATABASE_URL` no `.env`, remover o serviço `postgres` do compose, `docker compose up -d`.
+4. Pôr `POSTGRES_HOST` e a senha do gerenciado no `~/origem/.env` da VM, remover o serviço `postgres` do compose, `docker compose up -d`.
 5. Rodar `test_concorrencia.py` e `evidencia_comunicacao.py` contra produção; reabrir a loja.
    Volta atrás: o volume antigo continua lá; basta voltar o `DATABASE_URL`.
 
@@ -274,11 +276,20 @@ de 2×. Câmbio: R$ 5,87 (fechamento de 18/11/2026).
    estado no Postgres ou fixar o `/estoque` numa instância só.
 5. Um `monitor` por VM (ele lê o `/proc` e o `docker.sock` da própria máquina).
 
-**Deploy pelo pipeline (CD):** o GitHub Actions já faz build e testes (`.github/workflows/ci.yml`).
-O passo de deploy em nuvem seria: publicar as imagens no GitHub Container Registry com a tag do
-commit → entrar na VM por SSH (chave em *secret* do repositório) → `docker compose pull && docker
-compose up -d --wait` → rodar as sondas (`curl -f` em `/` da api e do recomendacoes). Se falhar,
-voltar para a tag anterior. Falta só a conta na nuvem para ligar esse passo.
+**Deploy pelo pipeline (CI/CD):** implementado em [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+e documentado em [`deploy/README.md`](../deploy/README.md). A cada push na `main`, depois dos testes
+e da integração: o job `publicar` gera a imagem e envia ao GitHub Container Registry com a tag do
+commit → o job `deploy` entra na VM por SSH (chave em *secret* do ambiente `producao`) e roda
+[`deploy/implantar.sh`](../deploy/implantar.sh): `docker compose pull` e `up -d --wait` com
+[`docker-compose.prod.yml`](../docker-compose.prod.yml) (sem portas de Postgres/Redis, monitor só por
+túnel SSH) → sondas em `/` da api e do recomendacoes. Se falhar, o script sobe de novo a última
+versão que funcionou e o CI fica vermelho. A VM do cenário baixo é preparada por
+[`deploy/preparar_vm.sh`](../deploy/preparar_vm.sh) (Amazon Linux 2023 ou Ubuntu).
+
+**Implantação da disciplina:** no AWS Academy Learner Lab, a VM do cenário baixo é um EC2
+**t3.medium** (2 vCPU, 4 GB, 20 GB de disco) em **us-east-1**, com Elastic IP, ao custo de
+~US$ 0,19 por sessão de 4 h no crédito de US$ 50. A região é imposta pelo lab; o plano de
+produção segue em São Paulo pelo RTT (R5). Passo a passo em [`deploy/README.md`](../deploy/README.md).
 
 Fontes dos preços: [Lightsail bundles (AWS)](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html),
 [FAQ de cobrança do Lightsail (banco a partir de US$ 15)](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html),

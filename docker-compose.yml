@@ -1,18 +1,25 @@
+# Variáveis comuns de api, recomendacoes, worker e reconciliador. Os valores
+# padrão servem para rodar localmente sem nada configurado; num servidor, um
+# .env ao lado deste arquivo (ver .env.example) sobrescreve, por exemplo, a senha.
+x-ambiente: &ambiente
+  DATABASE_URL: postgresql://${POSTGRES_USER:-fccpd}:${POSTGRES_PASSWORD:-fccpd}@${POSTGRES_HOST:-postgres}:5432/fccpd_db
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+
 services:
   postgres:
     image: postgres:16
     restart: always
     mem_limit: 512m
     environment:
-      POSTGRES_USER: fccpd
-      POSTGRES_PASSWORD: fccpd
+      POSTGRES_USER: ${POSTGRES_USER:-fccpd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fccpd}
       POSTGRES_DB: fccpd_db
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fccpd -d fccpd_db"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d fccpd_db"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -31,7 +38,7 @@ services:
     build: .
     restart: always
     mem_limit: 256m
-    env_file: .env
+    environment: *ambiente
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,12 +64,12 @@ services:
     # Pico medido: 242 MiB com 8 processos no recálculo (85 MiB parado). Cada
     # processo filho conta no mesmo cgroup, então mais workers = mais memória.
     mem_limit: 512m
-    env_file: .env
     depends_on:
       api:
         condition: service_healthy
     command: ["uvicorn", "recomendacoes.main:app", "--host", "0.0.0.0", "--port", "8001"]
     environment:
+      <<: *ambiente
       # Nº de processos do recálculo. 4 = núcleos físicos da máquina do
       # benchmark, a melhor configuração medida (ver README, U2).
       RECOMENDACOES_WORKERS: "4"
@@ -77,7 +84,7 @@ services:
     build: .
     restart: always
     mem_limit: 128m
-    env_file: .env
+    environment: *ambiente
     depends_on:
       - redis
       - postgres
@@ -91,7 +98,7 @@ services:
     build: .
     restart: always
     mem_limit: 128m
-    env_file: .env
+    environment: *ambiente
     depends_on:
       postgres:
         condition: service_healthy

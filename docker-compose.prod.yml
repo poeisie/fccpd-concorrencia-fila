@@ -1,0 +1,61 @@
+# Sobreposição de produção (cenário baixo do plano de implantação: 1 VM com tudo).
+# Usada pelo deploy do CI (deploy/implantar.sh), junto com o docker-compose.yml:
+#
+#   TAG=<commit> docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
+#
+# Diferenças em relação ao ambiente local:
+# - imagem publicada no GitHub Container Registry pelo CI, em vez de build e
+#   código montado por volume (a VM só tem estes dois arquivos e o .env);
+# - Postgres e Redis sem porta publicada: só a rede interna do compose chega neles;
+# - recomendacoes e monitor só em 127.0.0.1 (a equipe abre o painel por túnel SSH:
+#   ssh -L 8002:localhost:8002 usuario@vm);
+# - api na porta 80. TLS na borda fica com o balanceador/proxy quando houver
+#   domínio (docs/so-redes.md, seção 6).
+
+# Os serviços repetem build/volumes porque as tags !reset não sobrevivem a uma
+# âncora YAML (<<:): cada serviço precisa delas escritas no próprio bloco.
+x-imagem: &imagem ghcr.io/poeisie/fccpd-concorrencia-fila:${TAG:-latest}
+
+services:
+  postgres:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  api:
+    image: *imagem
+    build: !reset null
+    volumes: !reset []
+    ports: !override
+      - "80:8000"
+
+  recomendacoes:
+    image: *imagem
+    build: !reset null
+    volumes: !reset []
+    ports: !override
+      - "127.0.0.1:8001:8001"
+
+  worker:
+    image: *imagem
+    build: !reset null
+    volumes: !reset []
+
+  reconciliador:
+    image: *imagem
+    build: !reset null
+    volumes: !reset []
+
+  monitor:
+    image: *imagem
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:8002:8002"
+    volumes: !override
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  estresse-memoria:
+    image: *imagem
+    build: !reset null
+    volumes: !reset []

@@ -25,8 +25,17 @@ jobs:
       - name: Demonstração da condição de corrida (falha se a versão COM lock errar)
         run: python -m concorrencia.demo_corrida
 
-      - name: Sintaxe do monitor.sh
-        run: bash -n scripts/monitor.sh
+      - name: Ingestão concorrente de eventos de estoque (falha se a versão COM lock errar)
+        run: python -m concorrencia.eventos_estoque
+
+      - name: Sintaxe dos scripts shell
+        run: |
+          bash -n scripts/monitor.sh
+          bash -n deploy/implantar.sh
+          bash -n deploy/preparar_vm.sh
+
+      - name: Compose de produção válido
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
 
   integracao:
     name: Build e integração (Docker Compose)
@@ -76,3 +85,82 @@ jobs:
       - name: Logs dos containers (se algo falhou)
         if: failure()
         run: docker compose logs --no-color
+
+  # CD: só em push na main, depois que testes e integração passaram.
+  publicar:
+    name: Publicar imagem (GitHub Container Registry)
+    needs: integracao
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Login no GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Uma imagem só: api, worker, reconciliador, recomendacoes e monitor mudam
+      # apenas o comando. Tag = commit (para voltar atrás) e latest.
+      - name: Build e push
+        run: |
+          imagem=ghcr.io/poeisie/fccpd-concorrencia-fila
+          docker build -t "$imagem:${{ github.sha }}" -t "$imagem:latest" .
+          docker push --all-tags "$imagem"
+
+  deploy:
+    name: Deploy na nuvem (VM via SSH)
+    needs: publicar
+    runs-on: ubuntu-latest
+    environment: producao
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+    steps:
+      # Sem os secrets (ex.: num fork) ou com a VM desligada (a sessão do
+      # Learner Lab acabou e a instância parou), o job passa sem implantar e avisa.
+      - name: Servidor configurado e ligado?
+        id: alvo
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "::notice::Deploy pulado: faltam os secrets DEPLOY_HOST, DEPLOY_USER e DEPLOY_SSH_KEY (ver deploy/README.md)"
+            echo "configurado=false" >> "$GITHUB_OUTPUT"
+          elif ! timeout 10 bash -c "exec 3<>/dev/tcp/$DEPLOY_HOST/22" 2> /dev/null; then
+            echo "::warning::Deploy pulado: $DEPLOY_HOST não responde na porta 22 (VM parada? Start Lab e rode o workflow de novo)"
+            echo "configurado=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configurado=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.alvo.outputs.configurado == 'true'
+
+      - name: Chave SSH
+        if: steps.alvo.outputs.configurado == 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Enviar compose e script para a VM
+        if: steps.alvo.outputs.configurado == 'true'
+        run: |
+          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" 'mkdir -p ~/origem'
+          scp -i ~/.ssh/id_deploy docker-compose.yml docker-compose.prod.yml deploy/implantar.sh \
+            "$DEPLOY_USER@$DEPLOY_HOST:origem/"
+
+      - name: Implantar (volta para a versão anterior se as sondas falharem)
+        if: steps.alvo.outputs.configurado == 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" \
+            "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" "bash ~/origem/implantar.sh ${{ github.sha }}"
+
+      - name: Sonda externa
+        if: steps.alvo.outputs.configurado == 'true'
+        run: curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "http://$DEPLOY_HOST/"

@@ -27,6 +27,12 @@ Sobe 9 containers: `postgres`, `redis`, `api` (`:8000`), 3 réplicas de
 `worker`, `reconciliador`, `recomendacoes` (`:8001`) e `monitor` (`:8002`, o [painel](#painel-do-monitor-aed--infra) em 3 níveis).
 Todos têm `mem_limit`. Containers que já existiam só pegam os limites ao serem recriados (`docker compose up -d`). O seed cria 2000
 produtos, 10 mil clientes e 80 mil pedidos (apaga tudo, menos o produto 1 dos testes).
+Não precisa de `.env`: o compose tem valores padrão; para trocar a senha do banco ou apontar
+para outro host, copie [`.env.example`](.env.example) para `.env`.
+
+**Deploy em nuvem:** a cada push na `main`, o CI publica a imagem no GitHub Container Registry e
+implanta numa VM por SSH, voltando para a versão anterior se as sondas falharem
+([`deploy/README.md`](deploy/README.md)).
 
 ## Endpoints
 
@@ -541,14 +547,15 @@ implantação em 3 cenários com orçamento:** [`docs/so-redes.md`](docs/so-rede
 | Linguagem | Python 3.12, porque o app monitorado (este backend) já é Python |
 | Threads e sincronização | `threading` (`Thread`, `Lock`, `Condition`) |
 | Comandos do SO ou `/proc` | Leitura direta do `/proc` no coletor (`monitor/coletor.py`); `subprocess` nos scripts de teste; o Lab 09 é em Bash (`top`, `ps`, `pgrep`) |
-| Container Linux e CI | Imagem `python:3.12-slim`; testes com pytest sem dependências externas |
+| Container Linux e CI/CD | Imagem `python:3.12-slim`; testes com pytest sem dependências externas; imagem publicada no GHCR e deploy em VM com volta automática ([`deploy/`](deploy/README.md)) |
 
 **Testes e demonstração** (sem Docker):
 
 ```bash
 pip install -r requirements-dev.txt
-pytest tests/test_produtor_consumidor.py tests/test_monitor.py tests/test_monitor_niveis.py
+pytest tests/test_produtor_consumidor.py tests/test_eventos_estoque.py tests/test_monitor.py tests/test_monitor_niveis.py
 python -m concorrencia.demo_corrida     # mesma carga sem lock x com lock
+python -m concorrencia.eventos_estoque  # a mesma corrida no domínio: eventos de estoque
 ```
 
 **GIL:** só uma thread executa Python por vez. Não atrapalha o monitor (passa
@@ -559,6 +566,7 @@ recomendações da FCCPD) usamos processos.
 |---|---|---|---|
 | Produtor-consumidor (`Lock` + 2 `Condition`) | `concorrencia/buffer.py` | Produtores dormem com o buffer cheio e consumidores com ele vazio, sem espera ocupada | `pronto` |
 | Condição de corrida com threads | `concorrencia/estatisticas.py`, `concorrencia/demo_corrida.py` | "ler → somar → gravar" não é atômico; o `Lock` torna a seção crítica exclusiva | `pronto` |
+| Ingestão concorrente de eventos de estoque | `concorrencia/eventos_estoque.py`, `tests/test_eventos_estoque.py` | Pontos de coleta (entradas de lote) e canais de venda (saídas) → `BufferLimitado` → 4 threads aplicando no saldo por produto (`TabelaHash`). Vender é "ler saldo → conferir → gravar" (check-then-act): sem lock o saldo diverge e a loja vende a mais | `pronto` |
 | Condição de corrida no banco | `app/main.py` (`FOR UPDATE`), `test_concorrencia.py --controle-negativo` | Duas compras do último item; sem lock, vende a mais | `pronto` (FCCPD) |
 | Monitor via comandos do SO | `scripts/monitor.sh` | CPU/memória via `top`; RSS, threads e estado via `ps` | `pronto` |
 | Coletor com threads nos 3 níveis | `monitor/coletor.py` | 5 produtores (`/proc`, processos, API do Docker, eventos do Docker, sondas) → `BufferLimitado` → 1 consumidor, o único que escreve no estado; pausar o consumidor enche o buffer e faz os produtores dormirem | `pronto` |
@@ -575,6 +583,21 @@ recomendações da FCCPD) usamos processos.
 Sem lock, o número de perdas muda a cada execução; com lock, é sempre exato. A
 seção crítica cede a CPU com `time.sleep(0)` para a corrida aparecer de forma
 reproduzível (por causa do GIL ela seria rara); o `Lock` corrige com ou sem o `sleep`.
+
+**A mesma corrida no domínio** (3 pontos de coleta + 3 canais de venda × 2000 eventos, 4 threads
+aplicando no saldo de 5 produtos):
+
+```
+[SEM lock] entraram=11987 vendidas=11675 recusadas=352 saldo esperado=312 registrado=244 a mais=146 sumidas=214 -> ERRADO (condição de corrida)
+[COM lock] entraram=11987 vendidas=11701 recusadas=326 saldo esperado=286 registrado=286 a mais=0 sumidas=0     -> CORRETO
+```
+
+"A mais" são unidades que o saldo ainda mostra mas já foram vendidas (duas threads aprovaram
+vendas lendo o mesmo saldo e uma gravação apagou a outra): a loja venderia o que não tem.
+"Sumidas" são entradas de lote apagadas por uma gravação concorrente. É a corrida do checkout
+da Parte 1 (lá resolvida com `SELECT ... FOR UPDATE`), agora com threads e em memória; com lock,
+o saldo bate com o que entrou menos o que saiu, e o teste com 16 threads disputando a última
+unidade confirma que só uma compra passa.
 
 **Monitor de processo — `scripts/monitor.sh` (Lab 09)**
 

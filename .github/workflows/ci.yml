@@ -86,11 +86,11 @@ jobs:
         if: failure()
         run: docker compose logs --no-color
 
-  # CD: só em push na main, depois que testes e integração passaram.
+  # CD: só na main (push ou "Run workflow"), depois que testes e integração passaram.
   publicar:
     name: Publicar imagem (GitHub Container Registry)
     needs: integracao
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
